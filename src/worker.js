@@ -18,6 +18,12 @@ const DEFAULT_SETTINGS = { wpm: 250, idleSec: 60, renewalMonths: 12, dueSoonDays
 const MAX_UPLOAD = 10 * 1024 * 1024;
 const UPLOAD_TYPES = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+const RULES_VERSION = "2026-10 PPE rules (hi-viz, safety shoes, gloves, respirator)";
+function recordRulesAck(p, request, how) {
+  const at = new Date().toISOString();
+  p.rulesAck = { at, version: RULES_VERSION, how };
+  p.rulesAckLog = [...(p.rulesAckLog || []), { at, how, ip: request.headers.get("cf-connecting-ip") || "" }].slice(-50);
+}
 const PERSON_TYPES = ["employee", "subcontractor", "agency"];
 const ACTIVITY_IDS = ["truck", "van", "forklift", "mewp", "electrical", "shell"];
 const FILE_KINDS = ["pli", "ra", ...ACTIVITY_IDS.map((a) => "lic-" + a)];
@@ -215,7 +221,9 @@ async function apiCreatePerson(request, env) {
   const body = await readJson(request, 20_000);
   const prof = cleanProfile(body);
   const id = "p_" + randomHex(10); const now = new Date().toISOString();
+  if (!body.rulesAck) bad("Tick the box to confirm you understand the simple rules.");
   const p = { ...prof, createdAt: now, updatedAt: now, records: {}, progress: {}, files: {} };
+  recordRulesAck(p, request, "registered");
   await env.DB.prepare("INSERT INTO people (id, name_norm, phone3, json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(id, normName(p.name), digits(p.phone).slice(-3), JSON.stringify(p), now, now).run();
   const token = await issueToken(env, id);
@@ -314,7 +322,9 @@ async function apiReturn(request, env) {
     return json({ matches: matches.map((r) => { const p = JSON.parse(r.json); return { key: r.id, name: p.name, type: p.type, role: p.role, company: p.company }; }) });
   }
   const token = await issueToken(env, matches[0].id);
-  return json({ token, person: publicPerson(matches[0].id, JSON.parse(matches[0].json)) });
+  let person = JSON.parse(matches[0].json);
+  if (b.rulesAck) { recordRulesAck(person, request, "returned"); person = await savePerson(env, matches[0].id, person); }
+  return json({ token, person: publicPerson(matches[0].id, person) });
 }
 
 /* ------------------------------------------------------------------ API: admin */
@@ -366,6 +376,13 @@ async function handleApi(request, env, url) {
   if (path === "/api/me" && method === "GET") { const { id, p } = await personFromToken(request, env); return json({ person: publicPerson(id, p) }); }
   if (path === "/api/me" && method === "PATCH") return apiUpdateMe(request, env);
   if (path === "/api/me/progress" && method === "POST") return apiProgress(request, env);
+  if (path === "/api/me/rules-ack" && method === "POST") {
+    const { id, p } = await personFromToken(request, env);
+    const b = await readJson(request, 1_000);
+    if (!b.rulesAck) bad("Tick the box to confirm you understand the simple rules.");
+    recordRulesAck(p, request, "confirmed");
+    return json({ person: publicPerson(id, await savePerson(env, id, p)) });
+  }
   if (path === "/api/me/sign" && method === "POST") return apiSign(request, env);
   if (path === "/api/me/files" && method === "POST") return apiUpload(request, env);
   let m = path.match(/^\/api\/me\/files\/([\w-]+)$/);

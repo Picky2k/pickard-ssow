@@ -227,6 +227,11 @@ table.data tr.click:hover td{background:var(--sunk)}
 .rule .sign svg{width:32px;height:32px}
 .rule b{display:block;font-family:var(--f-display);font-weight:700;font-size:19px;text-transform:uppercase;letter-spacing:.03em;line-height:1.1}
 .rule span{font-size:14px;color:var(--muted)}
+.ref.rules{background:var(--navy)}
+:root[data-theme="dark"] .ref.rules{background:var(--blue)}
+.rules-ack{border:2px solid var(--navy);background:var(--surface);font-size:16px}
+.rules-ack.on{border-color:var(--ok);background:var(--ok-soft)}
+.choices.locked .choice{opacity:.55}
 .comply{border:2px solid var(--red);background:var(--red-soft);border-radius:10px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start}
 .comply svg{flex:none;width:28px;height:28px;color:var(--red);margin-top:1px}
 .comply p{margin:0;font-weight:600}
@@ -590,6 +595,36 @@ function renderMain() {
   renderHome();
 }
 
+/* ---------- simple rules ---------- */
+const RULES_VERSION = "2026-10 PPE rules (hi-viz, safety shoes, gloves, respirator)";
+function rulesBlockHTML() {
+  return `<div class="rules" aria-labelledby="rulesH">
+      <h2 class="h-m" id="rulesH">Simple rules: everyone, every time</h2>
+      <div class="rules-grid">
+        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M11 4l5 4 5-4 6 4-2 6v14H7V14L5 8z"/><path d="M7 18h18M7 23h18" stroke-width="2.6"/><path d="M16 8v20"/></svg></div><div><b>Hi-viz</b><span>Worn in the warehouse and on event sites</span></div></div>
+        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4h8v11l8 4c2 1 3 2.5 3 4.5V26H4V4z"/><path d="M4 22h24"/><path d="M17 9h-4M17 13h-4"/></svg></div><div><b>Safety shoes</b><span>Worn in the warehouse and on event sites</span></div></div>
+        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M10 28v-6l-4-5c-1-1.3 0-3 1.6-2.6L10 16V7a1.6 1.6 0 0 1 3.2 0v7V5a1.6 1.6 0 0 1 3.2 0v9V6a1.6 1.6 0 0 1 3.2 0v8V8.5a1.6 1.6 0 0 1 3.2 0V20c0 3-1.5 5-3.5 6v2z"/></svg></div><div><b>Gloves</b><span>Worn when handling cleaning products</span></div></div>
+        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M8 13c0-4 3.5-6 8-6s8 2 8 6v5c0 4-3.5 7-8 7s-8-3-8-7z"/><path d="M3 11l5 3M29 11l-5 3M3 21l5-2M29 21l-5-2"/><circle cx="12" cy="19" r="2"/><circle cx="20" cy="19" r="2"/></svg></div><div><b>Respirator</b><span>Worn when using cleaning products</span></div></div>
+      </div>
+      <div class="comply" role="note"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M16 3L30 28H2z"/><path d="M16 12v7M16 23.5v.5"/></svg>
+        <p>Failure to follow these rules means you will not be allowed on site, and you will therefore not be eligible for payment.</p></div>
+    </div>`;
+}
+function rulesAckHTML(forHome) {
+  return `<label class="declare rules-ack ${S.rulesAck ? "on" : ""}" for="rules-ack" id="rulesAckBox">
+      <input type="checkbox" id="rules-ack" ${S.rulesAck ? "checked" : ""}>
+      <span><b>I have read and understood the simple rules above, and I will follow them.</b> I will wear hi-viz and safety shoes in the warehouse and on event sites, and gloves and a respirator when handling or using cleaning products. I understand that if I don't, I will not be allowed on site and will not be eligible for payment.</span>
+    </label>
+    <p class="note bad" id="rulesWarn" ${S.rulesWarn ? "" : "hidden"}>Tick the box to confirm you understand the simple rules before you carry on.</p>
+    ${forHome ? `<div class="row"><span class="spacer"></span><button class="btn primary" data-act="rules-confirm" id="rulesConfirmBtn">Confirm and continue</button></div>` : ""}`;
+}
+function needRulesAck() {
+  if (S.rulesAck) return false;
+  S.rulesWarn = true; const w = $("#rulesWarn"); if (w) w.hidden = false;
+  $("#rulesAckBox")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  return true;
+}
+
 /* ---------- welcome ---------- */
 function renderWelcome() {
   S.view = "welcome";
@@ -600,20 +635,11 @@ function renderWelcome() {
       <h1 class="h-xl">Read. Understand. Sign.</h1>
       <p class="lede">Every person working for Pickard Event Services must read our SSOWs and SOPs and sign to confirm they will follow them. It takes a while: each document has a minimum reading time, and the timer only runs while you are actively reading.</p>
     </div>
-    <div class="rules" aria-labelledby="rulesH">
-      <h2 class="h-m" id="rulesH">Simple rules: everyone, every time</h2>
-      <div class="rules-grid">
-        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M11 4l5 4 5-4 6 4-2 6v14H7V14L5 8z"/><path d="M7 18h18M7 23h18" stroke-width="2.6"/><path d="M16 8v20"/></svg></div><div><b>Hi-viz</b><span>Worn in the warehouse and on event sites</span></div></div>
-        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4h8v11l8 4c2 1 3 2.5 3 4.5V26H4V4z"/><path d="M4 22h24"/><path d="M17 9h-4M17 13h-4"/></svg></div><div><b>Safety shoes</b><span>Worn in the warehouse and on event sites</span></div></div>
-        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M10 28v-6l-4-5c-1-1.3 0-3 1.6-2.6L10 16V7a1.6 1.6 0 0 1 3.2 0v7V5a1.6 1.6 0 0 1 3.2 0v9V6a1.6 1.6 0 0 1 3.2 0v8V8.5a1.6 1.6 0 0 1 3.2 0V20c0 3-1.5 5-3.5 6v2z"/></svg></div><div><b>Gloves</b><span>Worn when handling cleaning products</span></div></div>
-        <div class="rule"><div class="sign" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M8 13c0-4 3.5-6 8-6s8 2 8 6v5c0 4-3.5 7-8 7s-8-3-8-7z"/><path d="M3 11l5 3M29 11l-5 3M3 21l5-2M29 21l-5-2"/><circle cx="12" cy="19" r="2"/><circle cx="20" cy="19" r="2"/></svg></div><div><b>Respirator</b><span>Worn when using cleaning products</span></div></div>
-      </div>
-      <div class="comply" role="note"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M16 3L30 28H2z"/><path d="M16 12v7M16 23.5v.5"/></svg>
-        <p>Failure to follow these rules means you will not be allowed on site, and you will therefore not be eligible for payment.</p></div>
-    </div>
+    ${rulesBlockHTML()}
+    ${rulesAckHTML()}
     <div>
       <h2 class="h-m">First question: are you an employee, a sub-contractor or an agency worker?</h2>
-      <div class="choices">
+      <div class="choices ${S.rulesAck ? "" : "locked"}" id="typeChoices">
         <button class="choice" data-act="pick-type" data-type="employee"><span class="k">I'm an <i>employee</i></span><p>You are employed directly by JNM Events Ltd t/a Pickard Event Services.</p></button>
         <button class="choice" data-act="pick-type" data-type="subcontractor"><span class="k">I'm a <i>sub-contractor</i></span><p>You work for us through your own company or as a self-employed contractor.</p></button>
         <button class="choice" data-act="pick-type" data-type="agency"><span class="k">I'm an <i>agency worker</i></span><p>You have been placed with us by an employment or recruitment agency.</p></button>
@@ -638,13 +664,14 @@ function renderWelcome() {
 const normName = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z\s'-]/g, "").replace(/[\s'-]+/g, " ").trim();
 async function findReturning(e, id) {
   e?.preventDefault?.();
+  if (needRulesAck()) return;
   const typed = id ? S.retName : $("#ret-name").value; const pin = id ? S.retPin : ($("#ret-pin").value || "").replace(/\D/g, "");
   S.retName = typed; S.retPin = pin; S.retMatches = null;
   const n = normName(typed);
   if (n.split(" ").length < 2) { S.retMsg = "Enter your first name and surname."; return renderWelcome(); }
   if (pin.length !== 3) { S.retMsg = "Enter the last three numbers of your mobile."; return renderWelcome(); }
   try {
-    const r = await api("/api/return", { method: "POST", body: { name: typed, pin, id } });
+    const r = await api("/api/return", { method: "POST", body: { name: typed, pin, id, rulesAck: true } });
     if (r.matches) { S.retMatches = r.matches; S.retMsg = "More than one record matches. Tap yours."; return renderWelcome(); }
     setToken(r.token); resumePerson(toPerson(r.person));
   } catch (ex) { S.retMsg = ex.message; renderWelcome(); }
@@ -687,7 +714,7 @@ async function saveDetails(e) {
   e.preventDefault();
   const f = new FormData(e.target); const t = S.draftType || S.person?.type || "employee";
   const prof = { type: t, name: String(f.get("name") || "").trim(), company: hasCompany(t) ? String(f.get("company") || "").trim() : "Pickard Event Services", role: String(f.get("role") || "").trim(), email: String(f.get("email") || "").trim(), phone: String(f.get("phone") || "").trim(),
-    activities: f.getAll("act").map(String).filter((x) => actById(x)) };
+    activities: f.getAll("act").map(String).filter((x) => actById(x)), rulesAck: !!S.rulesAck };
   const err = $("#detailsErr");
   const missing = !prof.name ? "your full name" : (hasCompany(t) && !prof.company) ? (t === "agency" ? "the name of your agency" : "your company name") : !prof.role ? "your role" : prof.phone.replace(/\D/g, "").length < 10 ? "your full mobile number. You'll need its last three numbers to come back later" : "";
   if (missing) { err.textContent = `Enter ${missing} to continue.`; err.hidden = false; return; }
@@ -729,6 +756,7 @@ function renderHome() {
       <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="${docs.length}" aria-valuenow="${done}"><i style="width:${docs.length ? (done / docs.length) * 100 : 0}%"></i></div>
       <p class="small muted" style="margin:0">Open a document and read it through to the end. The Sign button unlocks once you have spent the minimum reading time on it. The timer pauses if you switch away or stop scrolling for ${Math.round(S.settings.idleSec)} seconds. Your reading time is saved if you need to stop and come back.</p>
     </div>
+    ${!p.rulesAck ? `<div class="panel stack" id="rulesPanel"><div><div class="eyebrow">Before you start</div><h2 class="h-l" style="margin:0">Confirm the simple rules</h2></div>${rulesBlockHTML()}${rulesAckHTML(true)}</div>` : ""}
     ${licActs(p).length ? licencesHTML(p) : ""}
     ${p.type === "subcontractor" ? companyDocsHTML(p) : ""}
     ${!docs.length ? `<div class="panel empty">No documents have been issued to you yet. Check back later.</div>` : ""}
@@ -1062,6 +1090,11 @@ function adminRecordsHTML() {
   const rows = all.filter((x) => (f.type === "all" || x.p.type === f.type) && (f.status === "all" || x.st === f.status || (f.status === "todo" && x.st === "prog")) &&
     (!q || [x.p.name, x.p.company, x.p.role, x.p.email, x.d.ref, x.d.title].join(" ").toLowerCase().includes(q)))
     .sort((a, b) => String(a.p.name).localeCompare(String(b.p.name)) || (a.d.order ?? 0) - (b.d.order ?? 0));
+  const ruleRows = people.filter((p) => (f.type === "all" || p.type === f.type)
+      && (f.status === "all" || (f.status === "ok" && p.rulesAck) || (f.status === "todo" && !p.rulesAck))
+      && (!q || [p.name, p.company, p.role, p.email, "simple rules ppe"].join(" ").toLowerCase().includes(q)))
+    .map((p) => ({ p, rules: true }));
+  const logRows = [...ruleRows, ...rows].sort((a, b) => String(a.p.name).localeCompare(String(b.p.name)) || (a.rules ? -1 : b.rules ? 1 : (a.d.order ?? 0) - (b.d.order ?? 0)));
   const docs = activeDocs();
   const matrixPeople = sums.filter((x) => (f.type === "all" || x.p.type === f.type) && (!q || [x.p.name, x.p.company, x.p.role, x.p.email].join(" ").toLowerCase().includes(q)));
   return `
@@ -1099,10 +1132,14 @@ function adminRecordsHTML() {
       </table></div>
     </div>
     <div>
-      <div class="row" style="margin-bottom:8px"><h2 class="h-m">Sign-off log</h2><span class="muted small">${rows.length} rows</span></div>
+      <div class="row" style="margin-bottom:8px"><h2 class="h-m">Sign-off log</h2><span class="muted small">${logRows.length} rows</span></div>
       <div class="tablewrap"><table class="data">
         <thead><tr><th>Name</th><th>Type</th><th>Company</th><th>Document</th><th>Status</th><th>Completed</th><th>Renewal</th><th>Read for</th><th>Minimum</th></tr></thead>
-        <tbody>${rows.slice(0, 600).map(({ p, d, st, r }) => `<tr class="click" data-act="person" data-key="${esc(p.key)}">
+        <tbody>${logRows.slice(0, 600).map(({ p, d, st, r, rules }) => rules ? `<tr class="click" data-act="person" data-key="${esc(p.key)}">
+          <td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || "")}</td><td>${esc(p.company)}</td>
+          <td><span class="ref rules">RULES</span> Simple rules (PPE &amp; site)</td>
+          <td>${p.rulesAck ? `<span class="chip ok">Acknowledged</span>` : `<span class="chip todo">Not acknowledged</span>`}</td>
+          <td class="num">${p.rulesAck ? fmtDateTime(p.rulesAck.at) : "–"}</td><td class="num">–</td><td class="num">–</td><td class="num">–</td></tr>` : `<tr class="click" data-act="person" data-key="${esc(p.key)}">
           <td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || "")}</td><td>${esc(p.company)}</td>
           <td><span class="ref ${d.kind === "SSOW" ? "ssow" : ""}">${esc(d.ref)}</span> ${esc(d.title)}</td>
           <td><span class="chip ${st}">${STATUS_LABEL[st]}</span>${r?.skimmed && st !== "resign" ? ` <span class="chip due" title="Reached the end of the document in under a quarter of the minimum time, then stayed for the full time before signing">Skimmed first</span>` : ""}</td>
@@ -1110,7 +1147,7 @@ function adminRecordsHTML() {
           <td class="num">${r ? mmss(r.activeSec) : p.progress?.[d.ref]?.sec ? mmss(p.progress[d.ref].sec) + "*" : "–"}</td>
           <td class="num">${mmss(r?.requiredSec || requiredSec(d))}</td></tr>`).join("")}</tbody>
       </table></div>
-      ${rows.length > 600 ? `<p class="small muted">Showing the first 600 rows. Use the filters or download the spreadsheet for everything.</p>` : ""}
+      ${logRows.length > 600 ? `<p class="small muted">Showing the first 600 rows. Use the filters or download the spreadsheet for everything.</p>` : ""}
       <p class="small muted">* Reading in progress, not yet signed.</p>
     </div>`}
   </section>`;
@@ -1187,7 +1224,7 @@ function openPerson(key) {
   $("#modalSlot").innerHTML = `<div class="overlay" data-act="close-modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(p.name)}">
     <div class="row"><div style="min-width:0"><div class="eyebrow">${esc(TYPE_LABEL[p.type] || "")}</div><h2 class="h-l" style="margin:0">${esc(p.name)}</h2>
       <div class="muted small">${esc(p.role)} · ${esc(p.company)}${p.email ? " · " + esc(p.email) : ""}${p.phone ? " · " + esc(p.phone) : ""}</div></div><span class="spacer"></span><button class="btn sm" data-act="close-modal">Close</button></div>
-    <div class="row"><span class="chip ${s.complete ? "ok" : "todo"}">${s.done} of ${s.total} signed</span><span class="small muted">Record created ${fmtDate(p.createdAt)}${p.mode === "device" ? " on the office device" : ""}</span></div>
+    <div class="row"><span class="chip ${s.complete ? "ok" : "todo"}">${s.done} of ${s.total} signed</span><span class="chip ${p.rulesAck ? "ok" : "todo"}">${p.rulesAck ? `Simple rules acknowledged ${fmtDateTime(p.rulesAck.at)}` : "Simple rules not acknowledged"}</span><span class="small muted">Record created ${fmtDate(p.createdAt)}${p.mode === "device" ? " on the office device" : ""}</span></div>
     <div class="tablewrap"><table class="data"><thead><tr><th>Document</th><th>Status</th><th>Signed</th><th>Renewal</th><th>Read for</th><th>Signature</th></tr></thead><tbody>
       ${s.docs.map((d) => { const st = statusOf(p, d); const r = p.records?.[d.ref]; return `<tr><td><span class="ref ${d.kind === "SSOW" ? "ssow" : ""}">${esc(d.ref)}</span> ${esc(d.title)}${r && st === "resign" ? `<div class="small muted">Signed v${esc(r.version)}, now v${esc(d.version)}</div>` : ""}</td>
         <td><span class="chip ${st}">${STATUS_LABEL[st]}</span></td><td class="num">${r ? fmtDateTime(r.signedAt) : "–"}</td><td class="num">${r ? fmtDate(r.renewsAt) : "–"}</td>
@@ -1589,16 +1626,17 @@ async function exportXlsx(btn) {
     const toD = (iso) => iso ? new Date(iso) : "";
     const people = S.people.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const log = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Document ref", "Document title", "Version signed", "Current version", "Completed date", "Renewal date", "Status", "Reading time (mins)", "Minimum (mins)", "Scrolled to end early"]];
+    for (const p of people) log.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", "RULES", "Simple rules (PPE & site)", "", "", toD(p.rulesAck?.at), "", p.rulesAck ? "Acknowledged" : "Not acknowledged", "", "", ""]);
     for (const p of people) for (const d of docsFor(p)) {
       const st = statusOf(p, d); const r = p.records?.[d.ref];
       log.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", d.ref, d.title, r ? r.version : "", d.version, toD(r?.signedAt), toD(r?.renewsAt), STATUS_LABEL[st],
         r ? Math.round(r.activeSec / 6) / 10 : "", Math.round((r?.requiredSec || requiredSec(d)) / 6) / 10, r ? (r.skimmed ? "Yes" : "No") : ""]);
     }
-    const summ = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Documents required", "Signed and in date", "Outstanding", "Renewals due", "Expired or updated", "Last signed", "Next renewal", "Fully signed", "PLI status", "PLI insurer", "PLI policy no.", "PLI cover", "PLI expiry", "Risk assessments uploaded", "Activities", ...LIC_ACTS.flatMap((a) => [`${a.short} ${a.multi ? "certificates" : "licence"}`, `${a.short} expiry`])]];
+    const summ = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Documents required", "Signed and in date", "Outstanding", "Renewals due", "Expired or updated", "Last signed", "Next renewal", "Fully signed", "PLI status", "PLI insurer", "PLI policy no.", "PLI cover", "PLI expiry", "Risk assessments uploaded", "Simple rules acknowledged", "Activities", ...LIC_ACTS.flatMap((a) => [`${a.short} ${a.multi ? "certificates" : "licence"}`, `${a.short} expiry`])]];
     const dayD = (d) => d ? new Date(d + "T12:00:00") : "";
     for (const p of people) { const s = personSummary(p); const sub = p.type === "subcontractor"; const ps = pliStatus(p); const pf = ps.f || {};
       summ.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", s.total, s.done, s.total - s.done, s.sts.filter((x) => x === "due").length, s.sts.filter((x) => x === "expired" || x === "resign").length, toD(s.lastSigned), toD(s.nextRenewal), s.complete ? "Yes" : "No",
-        sub ? ps.label : "Not needed", sub ? pf.insurer || "" : "", sub ? pf.policyNo || "" : "", sub ? pf.cover || "" : "", sub ? dayD(pf.expiry) : "", sub ? personFiles(p, "ra").length : "",
+        sub ? ps.label : "Not needed", sub ? pf.insurer || "" : "", sub ? pf.policyNo || "" : "", sub ? pf.cover || "" : "", sub ? dayD(pf.expiry) : "", sub ? personFiles(p, "ra").length : "", p.rulesAck ? toD(p.rulesAck.at) : "No",
         personActs(p).map((a) => a.label).join(", "), ...LIC_ACTS.flatMap((a) => { const ls = licStatus(p, a.id); return ls.st === "na" ? ["", ""] : [ls.label, dayD(ls.f?.expiry)]; })]); }
     const licSheet = [["Name", "Type", "Company", "Mobile", "Activity", "Licence / qualification", "Licence no.", "Expiry", "Uploaded", "Status", "File name"]];
     for (const p of people) for (const a of licActs(p)) {
@@ -1618,7 +1656,7 @@ async function exportXlsx(btn) {
     const wb = XLSX.utils.book_new();
     const mk = (aoa, widths) => { const ws = XLSX.utils.aoa_to_sheet(aoa, { cellDates: true, dateNF: "dd/mm/yyyy" }); ws["!cols"] = widths.map((w) => ({ wch: w })); ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) }; ws["!freeze"] = { xSplit: 1, ySplit: 1 }; return ws; };
     XLSX.utils.book_append_sheet(wb, mk(log, [24, 16, 24, 20, 26, 14, 11, 30, 9, 9, 13, 13, 20, 12, 11, 12]), "Sign-off log");
-    XLSX.utils.book_append_sheet(wb, mk(summ, [24, 16, 24, 20, 26, 14, 10, 10, 10, 10, 10, 13, 13, 10, 16, 18, 16, 14, 13, 12, 30, ...LIC_ACTS.flatMap(() => [16, 12])]), "Summary by person");
+    XLSX.utils.book_append_sheet(wb, mk(summ, [24, 16, 24, 20, 26, 14, 10, 10, 10, 10, 10, 13, 13, 10, 16, 18, 16, 14, 13, 12, 16, 30, ...LIC_ACTS.flatMap(() => [16, 12])]), "Summary by person");
     XLSX.utils.book_append_sheet(wb, mk(licSheet, [24, 16, 24, 14, 22, 22, 18, 13, 13, 16, 30]), "Licences");
     XLSX.utils.book_append_sheet(wb, mk(subDocs, [24, 24, 16, 28, 30, 18, 16, 14, 13, 13, 16]), "Sub-contractor documents");
     XLSX.utils.book_append_sheet(wb, mk(docSheet, [10, 7, 32, 8, 14, 10, 12, 8, 10, 13]), "Documents");
@@ -1640,11 +1678,17 @@ function wireGlobal() {
     if (act === "close-modal-bg" && ev.target !== el) return;
     switch (act) {
       case "tab": setTab(el.dataset.tab); break;
-      case "pick-type": S.draftType = el.dataset.type; if (!S.person) { S.personKey = null; } renderDetails(); break;
+      case "pick-type": if (needRulesAck()) break; S.draftType = el.dataset.type; if (!S.person) { S.personKey = null; } renderDetails(); break;
       case "back-welcome": S.draftType = null; S.view = S.person ? "home" : "welcome"; renderMain(); break;
       case "edit-details": S.draftType = S.person.type; renderDetails(); break;
-      case "switch-person": setToken(null); S.person = null; S.personKey = null; S.view = "welcome"; renderMain(); window.scrollTo(0, 0); break;
-      case "open-doc": if (R) leaveReader(false); openReader(el.dataset.ref); break;
+      case "switch-person": S.rulesAck = false; S.rulesWarn = false; setToken(null); S.person = null; S.personKey = null; S.view = "welcome"; renderMain(); window.scrollTo(0, 0); break;
+      case "open-doc": if (S.person && !S.person.rulesAck) { if (!$("#rulesPanel")) renderMain(); needRulesAck(); break; } if (R) leaveReader(false); openReader(el.dataset.ref); break;
+      case "rules-confirm": {
+        if (needRulesAck()) break; el.disabled = true;
+        try { const r = await api("/api/me/rules-ack", { method: "POST", body: { rulesAck: true } }); S.person = toPerson(r.person); renderMain(); toast("Thank you. Your confirmation is recorded."); }
+        catch (ex) { el.disabled = false; toast(ex?.message || "Couldn't save. Try again."); }
+        break;
+      }
       case "close-reader": leaveReader(true); break;
       case "sig-clear": R?.pad?.clear(); break;
       case "sig-reuse": if (S.person?.lastSig) R?.pad?.fromPath(S.person.lastSig); break;
@@ -1703,6 +1747,12 @@ function wireGlobal() {
       case "ed-del-ask": $("#edDelSlot").innerHTML = `<span class="small">Delete ${esc(S.editing.ref)}? Past sign-offs stay on people's records. Withdrawing it instead keeps it out of sight.</span> <button class="btn sm danger" data-act="ed-del">Yes, delete</button>`; break;
       case "ed-del": try { await api(`/api/admin/documents/${encodeURIComponent(S.editing.ref)}`, { method: "DELETE" }); S.docs = S.docs.filter((x) => x.ref !== S.editing.ref); toast(`${S.editing.ref} deleted`); S.editing = null; renderAdmin(); } catch { toast("Couldn't delete the document."); } break;
     }
+  });
+  document.addEventListener("change", (ev) => {
+    if (ev.target.id !== "rules-ack") return;
+    S.rulesAck = ev.target.checked; if (S.rulesAck) S.rulesWarn = false;
+    $("#rulesAckBox")?.classList.toggle("on", S.rulesAck); $("#typeChoices")?.classList.toggle("locked", !S.rulesAck);
+    const w = $("#rulesWarn"); if (w) w.hidden = !S.rulesWarn;
   });
   document.addEventListener("input", (ev) => {
     if (ev.target.id === "nt-body" && S.notify) { S.notify.msg = ev.target.value; return; }
