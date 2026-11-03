@@ -1175,17 +1175,17 @@ function adminPeopleHTML() {
     ${bar}
     ${!S.people.length ? `<div class="panel empty">No one has used the app yet.</div>` : !list.length ? `<div class="panel empty">No one matches that search.</div>` : `
     <div class="tablewrap"><table class="data">
-      <thead><tr><th><label class="chk" style="display:inline-flex"><input type="checkbox" data-act="psel-all" ${allSel ? "checked" : ""} aria-label="Select everyone shown"></label></th><th>Name</th><th>Type</th><th>Company</th><th>Role</th><th>Email</th><th>Mobile</th><th>Activities &amp; licences</th><th>Insurance (PLI)</th><th>RAs</th><th>Signed</th><th>Last signed</th><th>Added</th><th></th></tr></thead>
+      <thead><tr><th><label class="chk" style="display:inline-flex"><input type="checkbox" data-act="psel-all" ${allSel ? "checked" : ""} aria-label="Select everyone shown"></label></th><th>Person</th><th>Contact</th><th>Activities &amp; licences</th><th>Insurance (PLI)</th><th>RAs</th><th>Signed</th><th>Dates</th><th></th></tr></thead>
       <tbody>${list.map((p) => { const s = personSummary(p); const pending = S.pendingDel === p.key; return `<tr>
         <td><input type="checkbox" data-act="psel" data-key="${esc(p.key)}" ${sel.has(p.key) ? "checked" : ""} aria-label="Select ${esc(p.name)}" style="width:18px;height:18px;accent-color:var(--red)"></td>
-        <td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || "")}</td><td>${esc(p.company)}</td><td>${esc(p.role)}</td>
-        <td>${esc(p.email || "–")}</td><td class="num">${esc(p.phone || "–")}</td>
+        <td style="min-width:150px"><b>${esc(p.name)}</b><div class="small muted">${esc(TYPE_LABEL[p.type] || "")} · ${esc(p.role)}</div>${p.type !== "employee" ? `<div class="small muted">${esc(p.company)}</div>` : ""}</td>
+        <td class="small" style="min-width:130px;overflow-wrap:anywhere">${p.email ? esc(p.email).replace("@", "<wbr>@") : `<span class="muted">No email</span>`}<div class="mono" style="word-break:normal;white-space:nowrap">${esc(p.phone || "–")}</div></td>
         <td>${actChips(p)}</td>
         <td>${p.type === "subcontractor" ? (() => { const ps = pliStatus(p); return `<span class="chip ${ps.st}">${esc(ps.label)}</span>${ps.f?.expiry ? `<div class="small muted">${fmtDay(ps.f.expiry)}</div>` : ""}`; })() : `<span class="muted">–</span>`}</td>
         <td class="num">${p.type === "subcontractor" ? personFiles(p, "ra").length : "–"}</td>
         <td><span class="chip ${s.complete ? "ok" : s.done ? "prog" : "todo"}">${s.done}/${s.total}</span></td>
-        <td class="num">${fmtDate(s.lastSigned) || "–"}</td><td class="num">${fmtDate(p.createdAt) || "–"}</td>
-        <td><div class="row" style="flex-wrap:nowrap;justify-content:flex-end">${pending
+        <td class="small" style="white-space:nowrap"><span class="muted">Last signed</span><div class="num">${fmtDate(s.lastSigned) || "–"}</div><span class="muted">Added</span><div class="num">${fmtDate(p.createdAt) || "–"}</div></td>
+        <td style="width:1%;white-space:nowrap"><div style="display:flex;flex-direction:column;gap:6px;align-items:stretch">${pending
           ? `<span class="small" style="white-space:nowrap">Delete ${esc(p.name)}?</span><button class="btn sm danger" data-act="del-person" data-key="${esc(p.key)}">Yes</button><button class="btn sm" data-act="del-cancel">No</button>`
           : `<button class="btn sm" data-act="person" data-key="${esc(p.key)}">View</button><button class="btn sm danger" data-act="del-one-ask" data-key="${esc(p.key)}">Delete</button>`}</div></td></tr>`; }).join("")}</tbody>
     </table></div>`}
