@@ -39,6 +39,26 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS attempts (ip TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS file_parts (person_id TEXT NOT NULL, fid TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (person_id, fid, part))`,
 ];
+/* One-off wording changes made to the live documents. Each is applied once and then
+   remembered in the settings table, so a later upload of a document is never changed. */
+const CONTENT_FIXES = [
+  { id: "2026-11-26-ssow03-ppe-wording", ref: "SSOW-03",
+    from: "Approves this SSOW; provides suitable PPE free of charge; makes sure enough stock is held",
+    to: "Approves this SSOW; makes sure enough stock is held" },
+];
+async function applyContentFixes(env) {
+  for (const f of CONTENT_FIXES) {
+    const done = await env.DB.prepare("SELECT 1 AS d FROM settings WHERE id = ?").bind("fix:" + f.id).first();
+    if (done) continue;
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE documents SET json = json_set(replace(json, ?, ?), '$.updatedAt', ?), updated_at = ? WHERE ref = ? AND instr(json, ?) > 0")
+        .bind(f.from, f.to, now, now, f.ref, f.from),
+      env.DB.prepare("INSERT OR REPLACE INTO settings (id, json) VALUES (?, ?)").bind("fix:" + f.id, JSON.stringify({ at: now, ref: f.ref })),
+    ]);
+  }
+}
+
 let ready = null;
 function ensureDb(env) {
   if (!ready) {
@@ -53,6 +73,7 @@ function ensureDb(env) {
         stmts.push(env.DB.prepare("INSERT OR REPLACE INTO settings (id, json) VALUES ('seeded', ?)").bind(JSON.stringify({ at: now, count: SEED_DOCUMENTS.length })));
         await env.DB.batch(stmts);
       }
+      await applyContentFixes(env);
     })().catch((e) => { ready = null; throw e; });
   }
   return ready;
