@@ -5,7 +5,7 @@ The read-and-sign website for Pickard Event Services' Safe Systems of Work (SSOW
 - **Staff, sub-contractors and agency workers** use the main address. They don't need an account: they enter their details, read each document for the minimum time, tick the declaration and sign. Their phone or tablet remembers them, and on another device they come back with their name and the last 3 digits of their mobile.
 - **The office** uses the same address with `/admin` on the end to see sign-off records, people, licences and insurance, to add or update documents, and to download the spreadsheet.
 
-It runs on Cloudflare's free plan. Cloudflare creates the database automatically, and the 22 current SSOWs/SOPs and your settings load the first time the site runs.
+It runs on Cloudflare's free plan. Cloudflare creates the database automatically, and the 24 current SSOWs/SOPs and your settings load the first time the site runs.
 
 ---
 
@@ -41,7 +41,7 @@ In the Cloudflare dashboard:
 
 ### Step 3: Check it's working
 1. Open your address with `/api/health` on the end, for example `https://pickard-ssow.yourname.workers.dev/api/health`.
-2. You should see a line of text containing `"database":"connected"`, `"documents":22` and `"adminAccess":"NOT SET UP..."`. That's correct for now. After Step 4 it says `"protected by admin password"`.
+2. You should see a line of text containing `"database":"connected"`, `"documents":24` and `"adminAccess":"NOT SET UP..."`. That's correct for now. After Step 4 it says `"protected by admin password"`.
 3. Open the main address (without `/api/health`). You should see the Pickard logo and **Read. Understand. Sign.**
 
 **If the build failed or the health check shows an error,** see [Problems](#problems) below.
@@ -105,6 +105,7 @@ Repeat Step 4 with a new value. It replaces the old one.
 ## Day to day
 
 - **New or amended SSOW/SOP:** in `/admin → Documents`, drag in the Word files, check the list, then click **Publish**. Raise the version number and everyone who signed the old one is asked to sign again. The **Email people** panel gives you the addresses and a ready-made message.
+- **Who signs what:** employees sign the general SSOWs/SOPs (plus the ones for the activities they tick). Sub-contractors only have to sign the document issued to sub-contractors (**SSOW-SC**), but can still open and sign any of the full SSOWs/SOPs under **Optional**. Agency workers only sign the document issued to agency workers (**SSOW-AG**). This follows each document's **Issued to** setting.
 - **Reading speed and renewals:** `/admin → Settings`. The site starts at **600 words per minute**, which is what the Claude version was set to. 250 is a careful reading pace.
 - **Office tablet:** open the main address. Each person taps **Finish & switch person** when done.
 - **Backups:** download the spreadsheet regularly. Cloudflare also keeps a restore history of the database (**Storage & databases → D1 → pickard-ssow → Time Travel**).

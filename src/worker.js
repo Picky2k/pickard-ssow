@@ -77,6 +77,25 @@ async function applyContentFixes(env) {
   }
 }
 
+/* Documents added after the database was first set up. Each is inserted once (never overwriting
+   a document of the same ref) and then remembered, so deleting it in /admin keeps it deleted. */
+const ADDED_DOCUMENTS = [
+  { id: "2026-11-27-sub-agency-docs", refs: ["SSOW-SC", "SSOW-AG"] },
+];
+async function applyAddedDocuments(env) {
+  for (const a of ADDED_DOCUMENTS) {
+    const done = await env.DB.prepare("SELECT 1 AS d FROM settings WHERE id = ?").bind("add:" + a.id).first();
+    if (done) continue;
+    const now = new Date().toISOString();
+    const docs = SEED_DOCUMENTS.filter((d) => a.refs.includes(d.ref));
+    await env.DB.batch([
+      ...docs.map((d) => env.DB.prepare("INSERT OR IGNORE INTO documents (ref, json, updated_at) VALUES (?, ?, ?)")
+        .bind(d.ref, JSON.stringify({ ...d, updatedAt: now }), now)),
+      env.DB.prepare("INSERT OR REPLACE INTO settings (id, json) VALUES (?, ?)").bind("add:" + a.id, JSON.stringify({ at: now, refs: a.refs })),
+    ]);
+  }
+}
+
 let ready = null;
 function ensureDb(env) {
   if (!ready) {
@@ -92,6 +111,7 @@ function ensureDb(env) {
         await env.DB.batch(stmts);
       }
       await applyContentFixes(env);
+      await applyAddedDocuments(env);
     })().catch((e) => { ready = null; throw e; });
   }
   return ready;

@@ -374,9 +374,18 @@ function wordCount(html) { const d = new DOMParser().parseFromString(`<div>${htm
 
 /* ---------- domain ---------- */
 const activeDocs = () => S.docs.filter((d) => d.active !== false).sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || String(a.ref).localeCompare(String(b.ref)));
-/* a person's documents: right audience, and activity-specific documents only if they ticked that activity */
-const docsFor = (p) => activeDocs().filter((d) => (!d.audience || d.audience === "all" || d.audience === p?.type)
-  && (!d.activity || (Array.isArray(p?.activities) && p.activities.includes(d.activity))));
+/* a person's REQUIRED documents.
+   Sub-contractors and agency workers: only the document(s) issued to their type (e.g. "SSOW & SOP – Sub Contractors").
+   If none is issued to their type, they fall back to the general documents like employees.
+   Employees: the general documents, with activity-specific ones only if they ticked that activity. */
+const isGeneral = (d) => !d.audience || d.audience === "all";
+const actOk = (p, d) => !d.activity || (Array.isArray(p?.activities) && p.activities.includes(d.activity));
+const ownTypeDocs = (p) => (p?.type === "subcontractor" || p?.type === "agency") ? activeDocs().filter((d) => d.audience === p.type) : [];
+const docsFor = (p) => { const own = ownTypeDocs(p); if (own.length) return own;
+  return activeDocs().filter((d) => (isGeneral(d) || d.audience === p?.type) && actOk(p, d)); };
+/* OPTIONAL documents: sub-contractors may still read and sign any of the full SSOWs & SOPs. Sign-offs are recorded the same way. */
+const optionalDocsFor = (p) => (p?.type === "subcontractor" && ownTypeDocs(p).length) ? activeDocs().filter(isGeneral) : [];
+const allDocsFor = (p) => [...docsFor(p), ...optionalDocsFor(p)];
 const requiredSec = (doc) => doc.minMinutes ? Math.round(Number(doc.minMinutes) * 60) : Math.max(60, Math.round(((doc.words || wordCount(doc.html)) / (Number(S.settings.wpm) || 250)) * 60));
 function statusOf(person, doc, now = Date.now()) {
   const r = person?.records?.[doc.ref];
@@ -739,7 +748,14 @@ function renderHome() {
   const p = S.person; const docs = docsFor(p);
   const sts = docs.map((d) => statusOf(p, d)); const done = sts.filter(isDone).length;
   const due = sts.filter((s) => s === "due").length; const bad = sts.filter((s) => s === "expired" || s === "resign").length;
-  const groups = new Map(); docs.forEach((d) => { const k = topicNum(d.ref) || d.ref; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); });
+  const groupOf = (list) => { const g = new Map(); list.forEach((d) => { const k = topicNum(d.ref) || d.ref; if (!g.has(k)) g.set(k, []); g.get(k).push(d); }); return g; };
+  const topicsHTML = (g) => [...g.entries()].map(([num, list]) => `
+      <div class="topic">
+        <div class="topic-h"><span class="num">${esc(num)}</span><h2 class="h-m">${esc(list[0].title)}</h2></div>
+        ${list.map((d) => docRow(p, d)).join("")}
+      </div>`).join("");
+  const groups = groupOf(docs);
+  const opt = optionalDocsFor(p); const optDone = opt.filter((d) => isDone(statusOf(p, d))).length;
   $("#main").innerHTML = `
   <section class="stack">
     <div class="personbar">
@@ -760,11 +776,15 @@ function renderHome() {
     ${licActs(p).length ? licencesHTML(p) : ""}
     ${p.type === "subcontractor" ? companyDocsHTML(p) : ""}
     ${!docs.length ? `<div class="panel empty">No documents have been issued to you yet. Check back later.</div>` : ""}
-    ${[...groups.entries()].map(([num, list]) => `
-      <div class="topic">
-        <div class="topic-h"><span class="num">${esc(num)}</span><h2 class="h-m">${esc(list[0].title)}</h2></div>
-        ${list.map((d) => docRow(p, d)).join("")}
-      </div>`).join("")}
+    ${opt.length ? `<div class="eyebrow" style="margin-top:4px">Required for you</div>` : ""}
+    ${topicsHTML(groups)}
+    ${opt.length ? `
+    <div class="panel" style="display:grid;gap:6px">
+      <div class="row"><h2 class="h-l" style="margin:0">Optional: the full SSOWs &amp; SOPs</h2><span class="spacer"></span><span class="chip ${optDone ? "ok" : "todo"}">${optDone} of ${opt.length} signed</span></div>
+      <p class="small muted" style="margin:0">As a sub-contractor you only have to sign the Sub Contractor document above. You can also read and sign any of the full documents below, for example for the work you'll be doing. Each one you sign is recorded the same way.</p>
+    </div>
+    ${S.showOpt ? topicsHTML(groupOf(opt)) + `<div class="row"><button class="btn" data-act="toggle-opt">Hide the full SSOWs &amp; SOPs</button></div>`
+      : `<div class="row"><button class="btn navy" data-act="toggle-opt">Show the full SSOWs &amp; SOPs (${opt.length})</button></div>`}` : ""}
   </section>`;
 }
 function companyDocsHTML(p) {
@@ -994,9 +1014,10 @@ async function doSign() {
     lsSet(R.lsKey, null);
     S.person = toPerson(res.person);
     R.signedOk = true; updateHud();
-    const next = docsFor(S.person).find((x) => !isDone(statusOf(S.person, x)));
+    const wasOptional = !docsFor(S.person).some((x) => x.ref === d.ref);
+    const next = (wasOptional ? optionalDocsFor(S.person) : docsFor(S.person)).find((x) => !isDone(statusOf(S.person, x)));
     $("#signBody").innerHTML = `<div class="note" style="border-color:var(--ok);background:var(--ok-soft)"><b>Signed.</b> ${esc(d.ref)} is recorded against your name. Renewal due ${fmtDate(record.renewsAt)}.</div>
-      <div class="row"><button class="btn" data-act="close-reader">Back to all documents</button><span class="spacer"></span>${next ? `<button class="btn primary" data-act="open-doc" data-ref="${esc(next.ref)}">Next: ${esc(next.ref)} →</button>` : `<span class="chip ok">All documents signed</span>`}</div>`;
+      <div class="row"><button class="btn" data-act="close-reader">Back to all documents</button><span class="spacer"></span>${next ? `<button class="btn primary" data-act="open-doc" data-ref="${esc(next.ref)}">Next: ${esc(next.ref)} →</button>` : `<span class="chip ok">${wasOptional ? "All optional documents signed" : optionalDocsFor(S.person).length ? "All required documents signed" : "All documents signed"}</span>`}</div>`;
     toast(`${d.ref} signed`);
   } catch (ex) {
     btn.disabled = false; btn.textContent = `Sign ${d.ref}`;
@@ -1050,9 +1071,9 @@ function sigSvg(path, cls = "sigimg") {
 function ensurePeople() { if (S.adminOk && !S.peopleLoaded) loadAdminData(); }
 function adminRows() {
   const rows = []; const now = Date.now();
-  for (const p of S.people) for (const d of docsFor(p)) {
-    const st = statusOf(p, d, now); const r = p.records?.[d.ref];
-    rows.push({ p, d, st, r });
+  for (const p of S.people) {
+    for (const d of docsFor(p)) rows.push({ p, d, st: statusOf(p, d, now), r: p.records?.[d.ref] });
+    for (const d of optionalDocsFor(p)) if (p.records?.[d.ref]) rows.push({ p, d, st: statusOf(p, d, now), r: p.records[d.ref], optional: true });
   }
   return rows;
 }
@@ -1075,7 +1096,8 @@ function personSummary(p) {
   const done = sts.filter(isDone).length;
   const renewals = docs.map((d) => p.records?.[d.ref]).filter((r) => r && r.renewsAt).map((r) => r.renewsAt).sort();
   const lastSigned = Object.values(p.records || {}).map((r) => r.signedAt).sort().pop();
-  return { docs, sts, done, total: docs.length, nextRenewal: renewals[0], lastSigned, complete: done === docs.length && docs.length > 0 };
+  const optSigned = optionalDocsFor(p).filter((d) => p.records?.[d.ref]).length;
+  return { docs, sts, done, total: docs.length, optSigned, nextRenewal: renewals[0], lastSigned, complete: done === docs.length && docs.length > 0 };
 }
 function adminRecordsHTML() {
   if (!S.peopleLoaded) return `<div class="empty"><span class="spin"></span><p>Loading records…</p></div>`;
@@ -1083,7 +1105,7 @@ function adminRecordsHTML() {
   const people = S.people.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const sums = people.map((p) => ({ p, s: personSummary(p) }));
   const nComplete = sums.filter((x) => x.s.complete).length;
-  const nDue = all.filter((x) => x.st === "due").length, nExp = all.filter((x) => x.st === "expired" || x.st === "resign").length;
+  const nDue = all.filter((x) => !x.optional && x.st === "due").length, nExp = all.filter((x) => !x.optional && (x.st === "expired" || x.st === "resign")).length;
   const skims = all.filter((x) => x.r && x.st !== "resign" && x.r.skimmed).length;
   const pliBad = people.filter((p) => p.type === "subcontractor" && ["todo", "expired"].includes(pliStatus(p).st)).length;
   const licBad = people.filter((p) => licProblems(p).length).length;
@@ -1124,8 +1146,8 @@ function adminRecordsHTML() {
         <tbody>${matrixPeople.map(({ p, s }) => `<tr class="click" data-act="person" data-key="${esc(p.key)}">
           <td><b>${esc(p.name)}</b><div class="small muted">${esc(hasCompany(p.type) ? p.company : p.role)}</div></td>
           <td>${esc(TYPE_LABEL[p.type] || "")}</td>
-          <td class="num">${s.done}/${s.total}</td>
-          ${docs.map((d) => { const applies = s.docs.includes(d); const st = applies ? statusOf(p, d) : "na"; return `<td class="cell"><i class="dot ${st === "prog" || st === "todo" ? "" : st}" title="${esc(d.ref)}: ${applies ? STATUS_LABEL[st] : "Not required"}"></i></td>`; }).join("")}
+          <td class="num">${s.done}/${s.total}${s.optSigned ? `<div class="small muted" title="Optional documents signed">+${s.optSigned} optional</div>` : ""}</td>
+          ${docs.map((d) => { const applies = s.docs.includes(d) || (!!p.records?.[d.ref] && optionalDocsFor(p).includes(d)); const st = applies ? statusOf(p, d) : "na"; return `<td class="cell"><i class="dot ${st === "prog" || st === "todo" ? "" : st}" title="${esc(d.ref)}: ${applies ? STATUS_LABEL[st] : "Not required"}"></i></td>`; }).join("")}
           <td class="num">${fmtDate(s.nextRenewal) || "–"}</td>
           <td>${p.type === "subcontractor" ? (() => { const ps = pliStatus(p); return `<span class="chip ${ps.st}" title="${esc(ps.f?.expiry ? "Expires " + fmtDay(ps.f.expiry) : "")}">${ps.st === "ok" ? "In date" : ps.st === "due" ? "Expiring" : ps.st === "expired" ? "Expired" : "Missing"}</span>`; })() : `<span class="muted">NA</span>`}</td>
           <td class="num">${p.type === "subcontractor" ? (() => { const f = pliStatus(p).f; return f?.expiry ? fmtDay(f.expiry) : "–"; })() : `<span class="muted">NA</span>`}</td></tr>`).join("")}</tbody>
@@ -1135,13 +1157,13 @@ function adminRecordsHTML() {
       <div class="row" style="margin-bottom:8px"><h2 class="h-m">Sign-off log</h2><span class="muted small">${logRows.length} rows</span></div>
       <div class="tablewrap"><table class="data">
         <thead><tr><th>Name</th><th>Type</th><th>Company</th><th>Document</th><th>Status</th><th>Completed</th><th>Renewal</th><th>Read for</th><th>Minimum</th></tr></thead>
-        <tbody>${logRows.slice(0, 600).map(({ p, d, st, r, rules }) => rules ? `<tr class="click" data-act="person" data-key="${esc(p.key)}">
+        <tbody>${logRows.slice(0, 600).map(({ p, d, st, r, rules, optional }) => rules ? `<tr class="click" data-act="person" data-key="${esc(p.key)}">
           <td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || "")}</td><td>${esc(p.company)}</td>
           <td><span class="ref rules">RULES</span> Simple rules (PPE &amp; site)</td>
           <td>${p.rulesAck ? `<span class="chip ok">Acknowledged</span>` : `<span class="chip todo">Not acknowledged</span>`}</td>
           <td class="num">${p.rulesAck ? fmtDateTime(p.rulesAck.at) : "–"}</td><td class="num">–</td><td class="num">–</td><td class="num">–</td></tr>` : `<tr class="click" data-act="person" data-key="${esc(p.key)}">
           <td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || "")}</td><td>${esc(p.company)}</td>
-          <td><span class="ref ${d.kind === "SSOW" ? "ssow" : ""}">${esc(d.ref)}</span> ${esc(d.title)}</td>
+          <td><span class="ref ${d.kind === "SSOW" ? "ssow" : ""}">${esc(d.ref)}</span> ${esc(d.title)}${optional ? ` <span class="small muted">(optional)</span>` : ""}</td>
           <td><span class="chip ${st}">${STATUS_LABEL[st]}</span>${r?.skimmed && st !== "resign" ? ` <span class="chip due" title="Reached the end of the document in under a quarter of the minimum time, then stayed for the full time before signing">Skimmed first</span>` : ""}</td>
           <td class="num">${r ? fmtDate(r.signedAt) : "–"}</td><td class="num">${r ? fmtDate(r.renewsAt) : "–"}</td>
           <td class="num">${r ? mmss(r.activeSec) : p.progress?.[d.ref]?.sec ? mmss(p.progress[d.ref].sec) + "*" : "–"}</td>
@@ -1224,9 +1246,9 @@ function openPerson(key) {
   $("#modalSlot").innerHTML = `<div class="overlay" data-act="close-modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(p.name)}">
     <div class="row"><div style="min-width:0"><div class="eyebrow">${esc(TYPE_LABEL[p.type] || "")}</div><h2 class="h-l" style="margin:0">${esc(p.name)}</h2>
       <div class="muted small">${esc(p.role)} · ${esc(p.company)}${p.email ? " · " + esc(p.email) : ""}${p.phone ? " · " + esc(p.phone) : ""}</div></div><span class="spacer"></span><button class="btn sm" data-act="close-modal">Close</button></div>
-    <div class="row"><span class="chip ${s.complete ? "ok" : "todo"}">${s.done} of ${s.total} signed</span><span class="chip ${p.rulesAck ? "ok" : "todo"}">${p.rulesAck ? `Simple rules acknowledged ${fmtDateTime(p.rulesAck.at)}` : "Simple rules not acknowledged"}</span><span class="small muted">Record created ${fmtDate(p.createdAt)}${p.mode === "device" ? " on the office device" : ""}</span></div>
+    <div class="row"><span class="chip ${s.complete ? "ok" : "todo"}">${s.done} of ${s.total} signed</span>${s.optSigned ? `<span class="chip">${s.optSigned} optional signed</span>` : ""}<span class="chip ${p.rulesAck ? "ok" : "todo"}">${p.rulesAck ? `Simple rules acknowledged ${fmtDateTime(p.rulesAck.at)}` : "Simple rules not acknowledged"}</span><span class="small muted">Record created ${fmtDate(p.createdAt)}${p.mode === "device" ? " on the office device" : ""}</span></div>
     <div class="tablewrap"><table class="data"><thead><tr><th>Document</th><th>Status</th><th>Signed</th><th>Renewal</th><th>Read for</th><th>Signature</th></tr></thead><tbody>
-      ${s.docs.map((d) => { const st = statusOf(p, d); const r = p.records?.[d.ref]; return `<tr><td><span class="ref ${d.kind === "SSOW" ? "ssow" : ""}">${esc(d.ref)}</span> ${esc(d.title)}${r && st === "resign" ? `<div class="small muted">Signed v${esc(r.version)}, now v${esc(d.version)}</div>` : ""}</td>
+      ${[...s.docs, ...optionalDocsFor(p).filter((d) => p.records?.[d.ref])].map((d) => { const st = statusOf(p, d); const r = p.records?.[d.ref]; const optional = !s.docs.includes(d); return `<tr><td><span class="ref ${d.kind === "SSOW" ? "ssow" : ""}">${esc(d.ref)}</span> ${esc(d.title)}${optional ? ` <span class="small muted">(optional)</span>` : ""}${r && st === "resign" ? `<div class="small muted">Signed v${esc(r.version)}, now v${esc(d.version)}</div>` : ""}</td>
         <td><span class="chip ${st}">${STATUS_LABEL[st]}</span></td><td class="num">${r ? fmtDateTime(r.signedAt) : "–"}</td><td class="num">${r ? fmtDate(r.renewsAt) : "–"}</td>
         <td class="num">${r ? `${mmss(r.activeSec)} <span class="muted">/ ${mmss(r.requiredSec)}</span>` : "–"}</td><td>${r?.sig ? sigSvg(r.sig) : ""}</td></tr>`; }).join("")}
     </tbody></table></div>
@@ -1625,19 +1647,19 @@ async function exportXlsx(btn) {
     const XLSX = await loadScript(XLSX_SRC, "XLSX");
     const toD = (iso) => iso ? new Date(iso) : "";
     const people = S.people.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    const log = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Document ref", "Document title", "Version signed", "Current version", "Completed date", "Renewal date", "Status", "Reading time (mins)", "Minimum (mins)", "Scrolled to end early"]];
-    for (const p of people) log.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", "RULES", "Simple rules (PPE & site)", "", "", toD(p.rulesAck?.at), "", p.rulesAck ? "Acknowledged" : "Not acknowledged", "", "", ""]);
-    for (const p of people) for (const d of docsFor(p)) {
+    const log = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Document ref", "Document title", "Version signed", "Current version", "Completed date", "Renewal date", "Status", "Reading time (mins)", "Minimum (mins)", "Scrolled to end early", "Required or optional"]];
+    for (const p of people) log.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", "RULES", "Simple rules (PPE & site)", "", "", toD(p.rulesAck?.at), "", p.rulesAck ? "Acknowledged" : "Not acknowledged", "", "", "", "Required"]);
+    for (const p of people) for (const d of [...docsFor(p), ...optionalDocsFor(p).filter((x) => p.records?.[x.ref])]) {
       const st = statusOf(p, d); const r = p.records?.[d.ref];
       log.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", d.ref, d.title, r ? r.version : "", d.version, toD(r?.signedAt), toD(r?.renewsAt), STATUS_LABEL[st],
-        r ? Math.round(r.activeSec / 6) / 10 : "", Math.round((r?.requiredSec || requiredSec(d)) / 6) / 10, r ? (r.skimmed ? "Yes" : "No") : ""]);
+        r ? Math.round(r.activeSec / 6) / 10 : "", Math.round((r?.requiredSec || requiredSec(d)) / 6) / 10, r ? (r.skimmed ? "Yes" : "No") : "", docsFor(p).includes(d) ? "Required" : "Optional"]);
     }
-    const summ = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Documents required", "Signed and in date", "Outstanding", "Renewals due", "Expired or updated", "Last signed", "Next renewal", "Fully signed", "PLI status", "PLI insurer", "PLI policy no.", "PLI cover", "PLI expiry", "Risk assessments uploaded", "Simple rules acknowledged", "Activities", ...LIC_ACTS.flatMap((a) => [`${a.short} ${a.multi ? "certificates" : "licence"}`, `${a.short} expiry`])]];
+    const summ = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Documents required", "Signed and in date", "Outstanding", "Renewals due", "Expired or updated", "Last signed", "Next renewal", "Fully signed", "PLI status", "PLI insurer", "PLI policy no.", "PLI cover", "PLI expiry", "Risk assessments uploaded", "Simple rules acknowledged", "Activities", ...LIC_ACTS.flatMap((a) => [`${a.short} ${a.multi ? "certificates" : "licence"}`, `${a.short} expiry`]), "Optional documents signed"]];
     const dayD = (d) => d ? new Date(d + "T12:00:00") : "";
     for (const p of people) { const s = personSummary(p); const sub = p.type === "subcontractor"; const ps = pliStatus(p); const pf = ps.f || {};
       summ.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", s.total, s.done, s.total - s.done, s.sts.filter((x) => x === "due").length, s.sts.filter((x) => x === "expired" || x === "resign").length, toD(s.lastSigned), toD(s.nextRenewal), s.complete ? "Yes" : "No",
         sub ? ps.label : "Not needed", sub ? pf.insurer || "" : "", sub ? pf.policyNo || "" : "", sub ? pf.cover || "" : "", sub ? dayD(pf.expiry) : "", sub ? personFiles(p, "ra").length : "", p.rulesAck ? toD(p.rulesAck.at) : "No",
-        personActs(p).map((a) => a.label).join(", "), ...LIC_ACTS.flatMap((a) => { const ls = licStatus(p, a.id); return ls.st === "na" ? ["", ""] : [ls.label, dayD(ls.f?.expiry)]; })]); }
+        personActs(p).map((a) => a.label).join(", "), ...LIC_ACTS.flatMap((a) => { const ls = licStatus(p, a.id); return ls.st === "na" ? ["", ""] : [ls.label, dayD(ls.f?.expiry)]; }), s.optSigned || ""]); }
     const licSheet = [["Name", "Type", "Company", "Mobile", "Activity", "Licence / qualification", "Licence no.", "Expiry", "Uploaded", "Status", "File name"]];
     for (const p of people) for (const a of licActs(p)) {
       const files = personFiles(p, "lic-" + a.id); const ls = licStatus(p, a.id);
@@ -1681,6 +1703,7 @@ function wireGlobal() {
       case "pick-type": if (needRulesAck()) break; S.draftType = el.dataset.type; if (!S.person) { S.personKey = null; } renderDetails(); break;
       case "back-welcome": S.draftType = null; S.view = S.person ? "home" : "welcome"; renderMain(); break;
       case "edit-details": S.draftType = S.person.type; renderDetails(); break;
+      case "toggle-opt": S.showOpt = !S.showOpt; renderHome(); break;
       case "switch-person": S.rulesAck = false; S.rulesWarn = false; setToken(null); S.person = null; S.personKey = null; S.view = "welcome"; renderMain(); window.scrollTo(0, 0); break;
       case "open-doc": if (S.person && !S.person.rulesAck) { if (!$("#rulesPanel")) renderMain(); needRulesAck(); break; } if (R) leaveReader(false); openReader(el.dataset.ref); break;
       case "rules-confirm": {
