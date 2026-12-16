@@ -26,7 +26,8 @@ function recordRulesAck(p, request, how) {
 }
 const PERSON_TYPES = ["employee", "subcontractor", "agency"];
 const ACTIVITY_IDS = ["truck", "van", "forklift", "mewp", "electrical", "shell"];
-const FILE_KINDS = ["pli", "ra", ...ACTIVITY_IDS.map((a) => "lic-" + a)];
+/* q-iosh: IOSH / NEBOSH certificates, q-firstaid: first aid certificates (optional, for everyone) */
+const FILE_KINDS = ["pli", "ra", ...ACTIVITY_IDS.map((a) => "lic-" + a), "q-iosh", "q-firstaid"];
 
 /* ------------------------------------------------------------------ database setup */
 const SCHEMA = [
@@ -350,7 +351,8 @@ async function apiUpload(request, env) {
   if (kind === "pli") Object.assign(m, { insurer: str(meta.insurer, 120), policyNo: str(meta.policyNo, 80), cover: str(meta.cover, 60), expiry: str(meta.expiry, 10) });
   else if (kind === "ra") Object.assign(m, { title: str(meta.title, 160), raDate: str(meta.raDate, 10) });
   else Object.assign(m, { title: str(meta.title, 160), licNo: str(meta.licNo, 80), expiry: str(meta.expiry, 10) });
-  if ((kind === "pli" || (kind.startsWith("lic-") && kind !== "lic-electrical")) && !/^\d{4}-\d{2}-\d{2}$/.test(m.expiry)) bad("Enter the expiry date.");
+  if ((kind === "pli" || kind === "q-firstaid" || (kind.startsWith("lic-") && kind !== "lic-electrical")) && !/^\d{4}-\d{2}-\d{2}$/.test(m.expiry)) bad("Enter the expiry date.");
+  if (kind.startsWith("q-") && !m.title) bad("Enter the name of the course or qualification.");
   await putFile(env, id, fid, new Uint8Array(await file.arrayBuffer()));
   p.files = { ...(p.files || {}), [fid]: m };
   await savePerson(env, id, p);

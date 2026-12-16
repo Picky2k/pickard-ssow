@@ -436,6 +436,21 @@ function licStatus(p, id, now = Date.now()) {
   return { st, f, label: st === "expired" ? "Licence expired" : st === "due" ? "Expires soon" : "Licence in date" };
 }
 const licProblems = (p) => licActs(p).filter((a) => ["todo", "expired"].includes(licStatus(p, a.id).st));
+/* health & safety qualifications: optional uploads for everyone, stored as file kind "q-<id>" */
+const QUALS = [
+  { id: "iosh", kind: "q-iosh", label: "IOSH / NEBOSH certificate", short: "IOSH/NEBOSH", placeholder: "e.g. IOSH Managing Safely, NEBOSH General Certificate",
+    hint: "Your IOSH or NEBOSH certificate. If you have more than one, upload each separately.", expiryReq: false },
+  { id: "firstaid", kind: "q-firstaid", label: "First aid certificate", short: "First aid", placeholder: "e.g. First Aid at Work, Emergency First Aid at Work",
+    hint: "Your first aid certificate showing the date it expires (usually three years after the course).", expiryReq: true },
+];
+const qualByKind = (k) => QUALS.find((q) => q.kind === k);
+function qualStatus(p, q, now = Date.now()) {
+  const files = personFiles(p, q.kind); if (!files.length) return { st: "na", label: "None uploaded", files };
+  const sts = files.map((f) => expiryState(f, now));
+  const st = sts.includes("ok") ? "ok" : sts.includes("due") ? "due" : "expired";
+  const f = files.find((x, i) => sts[i] === st) || files[0];
+  return { st, f, files, label: st === "expired" ? "Expired" : st === "due" ? "Expires soon" : q.expiryReq || f.expiry ? "In date" : `${files.length} uploaded` };
+}
 const UP_EXT = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx" };
 const UP_ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,.docx";
 function fileExt(name, mime) { const m = /\.([a-z0-9]{2,5})$/i.exec(name || ""); return (m ? m[1] : UP_EXT[mime] || "file").toLowerCase(); }
@@ -490,7 +505,7 @@ async function downloadFile(key, fid) {
     const res = await fetch(`/api/admin/files/${encodeURIComponent(key)}/${encodeURIComponent(fid)}`, { headers, credentials: "same-origin" });
     if (!res.ok) throw new Error(res.status === 404 ? "the file is missing" : "the server refused");
     const ext = fileExt(f.name, f.mime);
-    const base = (String(f.kind).startsWith("lic-") ? `${p.name} - ${f.title || actById(f.kind.slice(4))?.lic || "Licence"}` : `${p.company || p.name} - ${f.kind === "pli" ? "PLI certificate" : (f.title || "Risk assessment")}`).replace(/[\\/:*?"<>|]+/g, " ").trim();
+    const base = (String(f.kind).startsWith("q-") ? `${p.name} - ${f.title || qualByKind(f.kind)?.label || "Certificate"}` : String(f.kind).startsWith("lic-") ? `${p.name} - ${f.title || actById(f.kind.slice(4))?.lic || "Licence"}` : `${p.company || p.name} - ${f.kind === "pli" ? "PLI certificate" : (f.title || "Risk assessment")}`).replace(/[\\/:*?"<>|]+/g, " ").trim();
     saveBlob(`${base}.${ext}`, await res.blob());
   } catch (e) { toast(`Couldn't download the file: ${e?.message || "try again"}`, 4500); }
 }
@@ -775,6 +790,7 @@ function renderHome() {
     ${!p.rulesAck ? `<div class="panel stack" id="rulesPanel"><div><div class="eyebrow">Before you start</div><h2 class="h-l" style="margin:0">Confirm the simple rules</h2></div>${rulesBlockHTML()}${rulesAckHTML(true)}</div>` : ""}
     ${licActs(p).length ? licencesHTML(p) : ""}
     ${p.type === "subcontractor" ? companyDocsHTML(p) : ""}
+    ${qualsHTML(p)}
     ${!docs.length ? `<div class="panel empty">No documents have been issued to you yet. Check back later.</div>` : ""}
     ${opt.length ? `<div class="eyebrow" style="margin-top:4px">Required for you</div>` : ""}
     ${topicsHTML(groups)}
@@ -858,6 +874,47 @@ function licencesHTML(p) {
     <div class="updocs">${acts.map(block).join("")}</div>
   </div>`;
 }
+function qualsHTML(p) {
+  const block = (q) => {
+    const files = personFiles(p, q.kind); const qs = qualStatus(p, q); const open = S.upOpen === q.kind;
+    const list = files.map((f) => `<div class="upfile"><span class="ext">${esc(fileExt(f.name, f.mime))}</span><div style="min-width:0;flex:1">
+        <div class="nm">${esc(f.title || f.name)}</div>
+        <div class="dt">${[f.title ? f.name : "", f.licNo ? "No. " + f.licNo : "", f.expiry ? "Expires " + fmtDay(f.expiry) : "No expiry"].filter(Boolean).map(esc).join(" · ")}</div>
+        <div class="dt">Uploaded ${fmtDate(f.uploadedAt)} · ${fmtSize(f.size)}</div></div>
+        ${S.upDel === f.fid ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm danger" data-act="up-del" data-fid="${esc(f.fid)}">Remove</button><button class="btn sm" data-act="up-del-no">Keep</button></div>` : `<button class="btn sm ghost" data-act="up-del-ask" data-fid="${esc(f.fid)}" aria-label="Remove ${esc(f.name)}">Remove</button>`}</div>`).join("");
+    const form = `<form class="upform" id="upForm" data-kind="${q.kind}" novalidate>
+        <div class="field"><label for="up-file">Copy of the certificate *</label><input class="input" id="up-file" type="file" accept="${UP_ACCEPT}"><span class="hint">${esc(q.hint)} PDF, photo or Word, up to 10 MB.</span></div>
+        <div class="grid2">
+          <div class="field span2"><label for="up-title">Course or qualification *</label><input class="input" id="up-title" placeholder="${esc(q.placeholder)}"></div>
+          <div class="field"><label for="up-licno">Certificate number</label><input class="input mono" id="up-licno" autocomplete="off"></div>
+          <div class="field"><label for="up-expiry">${q.expiryReq ? "Expiry date *" : "Expiry date (if it has one)"}</label><input class="input" id="up-expiry" type="date"></div>
+        </div>
+        <p class="note bad" id="upErr" hidden></p>
+        <div class="row"><span class="small muted" id="upMsg"></span><span class="spacer"></span><button class="btn" type="button" data-act="up-cancel">Cancel</button><button class="btn primary" type="submit" id="upBtn">Upload certificate</button></div>
+      </form>`;
+    return `<div class="upblock"><div class="upblock-h"><b>${esc(q.label)}</b><span class="chip ${qs.st === "na" ? "todo" : qs.st}">${esc(qs.label)}</span></div>
+      ${list}
+      ${open ? form : `<div><button class="btn" data-act="up-open" data-kind="${q.kind}">${files.length ? "Add another certificate" : "Upload a certificate"}</button></div>`}
+    </div>`;
+  };
+  return `<div class="panel stack" id="qualDocs">
+    <div><h2 class="h-m">Health &amp; safety qualifications</h2><p class="small muted" style="margin:4px 0 0">If you hold an IOSH or NEBOSH certificate, or a first aid certificate, upload a copy here. This is optional. When a certificate is renewed, upload the new one.</p></div>
+    <div class="updocs">${QUALS.map(block).join("")}</div>
+  </div>`;
+}
+function qualChips(p) {
+  const chips = QUALS.map((q) => { const qs = qualStatus(p, q); return qs.st === "na" ? "" : `<span class="chip ${qs.st}" title="${esc(q.label)}: ${esc(qs.label)}${qs.f?.expiry ? ", expires " + fmtDay(qs.f.expiry) : ""}">${esc(q.short)}</span>`; }).join("");
+  return chips ? `<div class="actchips" style="margin-top:4px">${chips}</div>` : "";
+}
+function qualsAdminHTML(p) {
+  const rows = QUALS.flatMap((q) => personFiles(p, q.kind).map((f, i) => ({ q, f, i })));
+  return `<div class="stack" style="gap:10px"><div class="row"><h3 class="h-m">Health &amp; safety qualifications</h3>${qualChips(p) || `<span class="chip todo">None uploaded</span>`}</div>
+    ${!rows.length ? "" : `<div class="tablewrap"><table class="data"><thead><tr><th>Type</th><th>Status</th><th>Course / qualification</th><th>Certificate no.</th><th>Expires</th><th>Uploaded</th><th></th></tr></thead><tbody>
+    ${rows.map(({ q, f, i }) => { const fs = expiryState(f); return `<tr><td>${i ? "" : `<b>${esc(q.label)}</b>`}</td><td><span class="chip ${fs}">${fs === "expired" ? "Expired" : fs === "due" ? "Expires soon" : "Valid"}</span></td>
+      <td><b>${esc(f.title || f.name)}</b><div class="small muted">${esc(f.name)} · ${fmtSize(f.size)}</div></td><td class="num">${esc(f.licNo || "–")}</td><td class="num">${f.expiry ? fmtDay(f.expiry) : "No expiry"}</td><td class="num">${fmtDate(f.uploadedAt)}</td>
+      <td><button class="btn sm" data-act="file-dl" data-key="${esc(p.key)}" data-fid="${esc(f.fid)}">Download</button></td></tr>`; }).join("")}
+    </tbody></table></div>`}</div>`;
+}
 async function submitUpload(e) {
   e.preventDefault(); const form = e.target; const kind = form.dataset.kind; const err = $("#upErr"); const msg = $("#upMsg"); const btn = $("#upBtn");
   const fail = (m) => { err.textContent = m; err.hidden = false; };
@@ -865,7 +922,12 @@ async function submitUpload(e) {
   if (!file) return fail("Choose the file to upload.");
   if (!/\.(pdf|jpe?g|png|webp|docx)$/i.test(file.name)) return fail("That type of file can't be uploaded. Use a PDF, a JPG or PNG photo, or a Word .docx file.");
   let meta;
-  if (kind.startsWith("lic-")) {
+  if (kind.startsWith("q-")) {
+    const q = qualByKind(kind); const title = $("#up-title").value.trim(); const expiry = $("#up-expiry").value;
+    if (!title) return fail("Enter the name of the course or qualification, as shown on the certificate.");
+    if (q?.expiryReq && !expiry) return fail("Enter the date the certificate expires. It's printed on the certificate.");
+    meta = { title, licNo: $("#up-licno").value.trim(), expiry };
+  } else if (kind.startsWith("lic-")) {
     const a = actById(kind.slice(4)); const expiry = $("#up-expiry").value;
     if (a?.multi) {
       const title = $("#up-title").value.trim(); if (!title) return fail("Enter the name of the qualification, for example 18th Edition BS 7671.");
@@ -885,7 +947,7 @@ async function submitUpload(e) {
   try {
     msg.innerHTML = `<span class="spin"></span> Preparing…`;
     await uploadFile(kind, file, meta, (i, n) => { msg.innerHTML = `<span class="spin"></span> Uploading${n > 1 ? ` part ${i} of ${n}` : ""}…`; });
-    S.upOpen = null; renderMain(); toast(kind.startsWith("lic-") ? (actById(kind.slice(4))?.multi ? "Certificate uploaded" : `${actById(kind.slice(4))?.lic || "Licence"} uploaded`) : kind === "pli" ? "Insurance certificate uploaded" : "Risk assessment uploaded");
+    S.upOpen = null; renderMain(); toast(kind.startsWith("q-") ? `${qualByKind(kind)?.label || "Certificate"} uploaded` : kind.startsWith("lic-") ? (actById(kind.slice(4))?.multi ? "Certificate uploaded" : `${actById(kind.slice(4))?.lic || "Licence"} uploaded`) : kind === "pli" ? "Insurance certificate uploaded" : "Risk assessment uploaded");
   } catch (ex) {
     btn.disabled = false; form.querySelectorAll("input").forEach((i) => (i.disabled = false)); msg.textContent = "";
     fail(ex?.code === "too_big" ? "That file is over 10 MB. Save it as a smaller PDF, or upload a photo instead."
@@ -1197,12 +1259,12 @@ function adminPeopleHTML() {
     ${bar}
     ${!S.people.length ? `<div class="panel empty">No one has used the app yet.</div>` : !list.length ? `<div class="panel empty">No one matches that search.</div>` : `
     <div class="tablewrap"><table class="data">
-      <thead><tr><th><label class="chk" style="display:inline-flex"><input type="checkbox" data-act="psel-all" ${allSel ? "checked" : ""} aria-label="Select everyone shown"></label></th><th>Person</th><th>Contact</th><th>Activities &amp; licences</th><th>Insurance (PLI)</th><th>RAs</th><th>Signed</th><th>Dates</th><th></th></tr></thead>
+      <thead><tr><th><label class="chk" style="display:inline-flex"><input type="checkbox" data-act="psel-all" ${allSel ? "checked" : ""} aria-label="Select everyone shown"></label></th><th>Person</th><th>Contact</th><th>Activities, licences &amp; H&amp;S qualifications</th><th>Insurance (PLI)</th><th>RAs</th><th>Signed</th><th>Dates</th><th></th></tr></thead>
       <tbody>${list.map((p) => { const s = personSummary(p); const pending = S.pendingDel === p.key; return `<tr>
         <td><input type="checkbox" data-act="psel" data-key="${esc(p.key)}" ${sel.has(p.key) ? "checked" : ""} aria-label="Select ${esc(p.name)}" style="width:18px;height:18px;accent-color:var(--red)"></td>
         <td style="min-width:150px"><b>${esc(p.name)}</b><div class="small muted">${esc(TYPE_LABEL[p.type] || "")} · ${esc(p.role)}</div>${p.type !== "employee" ? `<div class="small muted">${esc(p.company)}</div>` : ""}</td>
         <td class="small" style="min-width:130px;overflow-wrap:anywhere">${p.email ? esc(p.email).replace("@", "<wbr>@") : `<span class="muted">No email</span>`}<div class="mono" style="word-break:normal;white-space:nowrap">${esc(p.phone || "–")}</div></td>
-        <td>${actChips(p)}</td>
+        <td>${personActs(p).length || !qualChips(p) ? actChips(p) : ""}${qualChips(p)}</td>
         <td>${p.type === "subcontractor" ? (() => { const ps = pliStatus(p); return `<span class="chip ${ps.st}">${esc(ps.label)}</span>${ps.f?.expiry ? `<div class="small muted">${fmtDay(ps.f.expiry)}</div>` : ""}`; })() : `<span class="muted">–</span>`}</td>
         <td class="num">${p.type === "subcontractor" ? personFiles(p, "ra").length : "–"}</td>
         <td><span class="chip ${s.complete ? "ok" : s.done ? "prog" : "todo"}">${s.done}/${s.total}</span></td>
@@ -1253,6 +1315,7 @@ function openPerson(key) {
         <td class="num">${r ? `${mmss(r.activeSec)} <span class="muted">/ ${mmss(r.requiredSec)}</span>` : "–"}</td><td>${r?.sig ? sigSvg(r.sig) : ""}</td></tr>`; }).join("")}
     </tbody></table></div>
     ${licencesAdminHTML(p)}
+    ${qualsAdminHTML(p)}
     ${p.type === "subcontractor" ? (() => { const fl = personFiles(p).filter((f) => f.kind === "pli" || f.kind === "ra"); const ps = pliStatus(p); return `
     <div class="stack" style="gap:10px"><div class="row"><h3 class="h-m">Company documents</h3><span class="chip ${ps.st}">${esc(ps.label)}</span><span class="chip ${personFiles(p, "ra").length ? "ok" : "todo"}">${personFiles(p, "ra").length} risk assessment${personFiles(p, "ra").length === 1 ? "" : "s"}</span></div>
     ${fl.length ? `<div class="tablewrap"><table class="data"><thead><tr><th>Type</th><th>Document</th><th>Details</th><th>Expires</th><th>Uploaded</th><th></th></tr></thead><tbody>
@@ -1654,12 +1717,15 @@ async function exportXlsx(btn) {
       log.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", d.ref, d.title, r ? r.version : "", d.version, toD(r?.signedAt), toD(r?.renewsAt), STATUS_LABEL[st],
         r ? Math.round(r.activeSec / 6) / 10 : "", Math.round((r?.requiredSec || requiredSec(d)) / 6) / 10, r ? (r.skimmed ? "Yes" : "No") : "", docsFor(p).includes(d) ? "Required" : "Optional"]);
     }
-    const summ = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Documents required", "Signed and in date", "Outstanding", "Renewals due", "Expired or updated", "Last signed", "Next renewal", "Fully signed", "PLI status", "PLI insurer", "PLI policy no.", "PLI cover", "PLI expiry", "Risk assessments uploaded", "Simple rules acknowledged", "Activities", ...LIC_ACTS.flatMap((a) => [`${a.short} ${a.multi ? "certificates" : "licence"}`, `${a.short} expiry`]), "Optional documents signed"]];
+    const summ = [["Name", "Type", "Company", "Role", "Email", "Mobile", "Documents required", "Signed and in date", "Outstanding", "Renewals due", "Expired or updated", "Last signed", "Next renewal", "Fully signed", "PLI status", "PLI insurer", "PLI policy no.", "PLI cover", "PLI expiry", "Risk assessments uploaded", "Simple rules acknowledged", "Activities", ...LIC_ACTS.flatMap((a) => [`${a.short} ${a.multi ? "certificates" : "licence"}`, `${a.short} expiry`]), "Optional documents signed", ...QUALS.flatMap((q) => [q.short, `${q.short} expiry`])]];
     const dayD = (d) => d ? new Date(d + "T12:00:00") : "";
     for (const p of people) { const s = personSummary(p); const sub = p.type === "subcontractor"; const ps = pliStatus(p); const pf = ps.f || {};
       summ.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.role, p.email || "", p.phone || "", s.total, s.done, s.total - s.done, s.sts.filter((x) => x === "due").length, s.sts.filter((x) => x === "expired" || x === "resign").length, toD(s.lastSigned), toD(s.nextRenewal), s.complete ? "Yes" : "No",
         sub ? ps.label : "Not needed", sub ? pf.insurer || "" : "", sub ? pf.policyNo || "" : "", sub ? pf.cover || "" : "", sub ? dayD(pf.expiry) : "", sub ? personFiles(p, "ra").length : "", p.rulesAck ? toD(p.rulesAck.at) : "No",
-        personActs(p).map((a) => a.label).join(", "), ...LIC_ACTS.flatMap((a) => { const ls = licStatus(p, a.id); return ls.st === "na" ? ["", ""] : [ls.label, dayD(ls.f?.expiry)]; }), s.optSigned || ""]); }
+        personActs(p).map((a) => a.label).join(", "), ...LIC_ACTS.flatMap((a) => { const ls = licStatus(p, a.id); return ls.st === "na" ? ["", ""] : [ls.label, dayD(ls.f?.expiry)]; }), s.optSigned || "", ...QUALS.flatMap((q) => { const qs = qualStatus(p, q); return qs.st === "na" ? ["", ""] : [qs.label, dayD(qs.f?.expiry)]; })]); }
+    const qualSheet = [["Name", "Type", "Company", "Mobile", "Certificate type", "Course / qualification", "Certificate no.", "Expiry", "Uploaded", "Status", "File name"]];
+    for (const p of people) for (const q of QUALS) for (const f of personFiles(p, q.kind)) { const fs = expiryState(f);
+      qualSheet.push([p.name, TYPE_LABEL[p.type] || "", p.company, p.phone || "", q.label, f.title || "", f.licNo || "", dayD(f.expiry) || "No expiry", toD(f.uploadedAt), fs === "expired" ? "Expired" : fs === "due" ? "Expires soon" : "Valid", f.name]); }
     const licSheet = [["Name", "Type", "Company", "Mobile", "Activity", "Licence / qualification", "Licence no.", "Expiry", "Uploaded", "Status", "File name"]];
     for (const p of people) for (const a of licActs(p)) {
       const files = personFiles(p, "lic-" + a.id); const ls = licStatus(p, a.id);
@@ -1680,6 +1746,7 @@ async function exportXlsx(btn) {
     XLSX.utils.book_append_sheet(wb, mk(log, [24, 16, 24, 20, 26, 14, 11, 30, 9, 9, 13, 13, 20, 12, 11, 12]), "Sign-off log");
     XLSX.utils.book_append_sheet(wb, mk(summ, [24, 16, 24, 20, 26, 14, 10, 10, 10, 10, 10, 13, 13, 10, 16, 18, 16, 14, 13, 12, 16, 30, ...LIC_ACTS.flatMap(() => [16, 12])]), "Summary by person");
     XLSX.utils.book_append_sheet(wb, mk(licSheet, [24, 16, 24, 14, 22, 22, 18, 13, 13, 16, 30]), "Licences");
+    XLSX.utils.book_append_sheet(wb, mk(qualSheet, [24, 16, 24, 14, 24, 32, 18, 13, 13, 14, 30]), "H&S qualifications");
     XLSX.utils.book_append_sheet(wb, mk(subDocs, [24, 24, 16, 28, 30, 18, 16, 14, 13, 13, 16]), "Sub-contractor documents");
     XLSX.utils.book_append_sheet(wb, mk(docSheet, [10, 7, 32, 8, 14, 10, 12, 8, 10, 13]), "Documents");
     const buf = XLSX.write(wb, { type: "array", bookType: "xlsx", cellDates: true });
